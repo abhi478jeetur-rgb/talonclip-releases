@@ -1,0 +1,42 @@
+name: Publish release assets
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+      name:
+        required: true
+      assets_json:
+        required: true
+        description: JSON list of {name, url}
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download assets
+        env:
+          ASSETS_JSON: ${{ inputs.assets_json }}
+        run: |
+          mkdir -p dist
+          python3 - <<'PY'
+          import json, os, urllib.request
+          for a in json.loads(os.environ["ASSETS_JSON"]):
+              print("downloading", a["name"], flush=True)
+              urllib.request.urlretrieve(a["url"], "dist/" + a["name"])
+              print("done", a["name"], os.path.getsize("dist/" + a["name"]), flush=True)
+          PY
+          ls -la dist
+      - name: Create or reuse release and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          NAME: ${{ inputs.name }}
+        run: |
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$NAME" --draft --notes "TalonClip $TAG for Windows. Download com.talonclip.app-stable-Setup.exe and run it. Windows may warn because the app is not code-signed yet: choose More info, then Run anyway."
+          fi
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY"
